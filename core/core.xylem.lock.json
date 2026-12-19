@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "note": "Everything needed to reproduce the shipped Xylem core binary (shared by mlp1-xylem and rgdsplus-xylem). Nothing here points at a checkout outside this repository: a fresh clone plus Docker is the whole toolchain. `make core-xylem` refuses to package an artifact whose sha256 does not match once recorded.",
+  "core": {
+    "id": "scummvm",
+    "source_url": "https://github.com/libretro/scummvm.git",
+    "source_commit": "825fea130aba5a55005c307fb22fce2445749317",
+    "license": "GPL-3.0-or-later",
+    "license_path_in_source": "COPYING"
+  },
+  "patch": {
+    "file": "core/leaf.patch",
+    "sha256": "101730cf71470a8f6a3911a6c92c425b0d7c1d38d026591d5c22ea87e676b0b8",
+    "note": "Same hash-pinned Leaf patch as core/core.lock.json."
+  },
+  "build_dependencies": [
+    {
+      "name": "libretro-deps",
+      "url": "https://github.com/libretro/libretro-deps",
+      "commit": "bab7d258c451c0e7cba4b6a79f1b062c13efff38",
+      "note": "Pinned by the upstream libretro backend's dependencies.mk; recorded here so the pin is visible without reading the source."
+    },
+    {
+      "name": "libretro-common",
+      "url": "https://github.com/libretro/libretro-common",
+      "commit": "879c8d507b0b52e77e27d759239c2b5df1e26dfd",
+      "note": "As above."
+    }
+  ],
+  "toolchain": {
+    "image": "ghcr.io/utility-muffin-research-kitchen/xylem-toolchain:latest",
+    "note": "Public image, pullable anonymously. The digest is what the build uses; a tag can move under you and a moved toolchain changes the binary.",
+    "digest": "sha256:060271ce8aa5d90043ed1b753da5c76e459d2fbd28628a4bfa96e0ae7eff40e7",
+    "cross_prefix": "aarch64-buildroot-linux-gnu",
+    "target": "aarch64 Cortex-A55, GCC 15.2, glibc 2.42 (Leaf 1.0 on Xylem: MLP1 and RG DS Plus)"
+  },
+  "artifact": {
+    "file_name": "scummvm_libretro.so",
+    "data_file_name": "scummvm.zip",
+    "info_file_name": "scummvm_libretro.info",
+    "sha256": "f1b0b62d3db1fdcb85add206535c4bc412d71dc5c82de80272467c72f972d29e",
+    "size_bytes": 137589264,
+    "note": "Two clean builds in separate folders agree byte for byte (2026-12-19, linux/amd64 image)."
+  }
+}

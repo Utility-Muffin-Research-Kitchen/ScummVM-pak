@@ -13,10 +13,10 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCK="$REPO_ROOT/core/core.lock.json"
+LOCK="${CORE_LOCK:-$REPO_ROOT/core/core.lock.json}"
 BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/build}"
-SRC_DIR="$BUILD_DIR/scummvm-src"
-OUT_DIR="$BUILD_DIR/core"
+SRC_DIR="${SRC_DIR:-$BUILD_DIR/scummvm-src}"
+OUT_DIR="${OUT_DIR:-$BUILD_DIR/core}"
 
 die() { echo "build-core: $*" >&2; exit 1; }
 
@@ -44,9 +44,11 @@ EXPECTED_PATCH_SHA="$(lock_get "['patch']['sha256']")"
 
 # A tag can move; a digest cannot. Prefer the digest when the lock has one, so
 # two people building months apart get the same compiler.
-IMAGE_REF="$IMAGE"
-if [ -n "$DIGEST" ] && [ "$DIGEST" != "null" ]; then
-  IMAGE_REF="${IMAGE%%:*}@${DIGEST}"
+if [ -z "${IMAGE_REF:-}" ]; then
+  IMAGE_REF="$IMAGE"
+  if [ -n "$DIGEST" ] && [ "$DIGEST" != "null" ]; then
+    IMAGE_REF="${IMAGE%%:*}@${DIGEST}"
+  fi
 fi
 
 mkdir -p "$BUILD_DIR" "$OUT_DIR"
@@ -59,8 +61,14 @@ PY
 [ "$ACTUAL_PATCH_SHA" = "$EXPECTED_PATCH_SHA" ] \
   || die "patch sha256 mismatch: $ACTUAL_PATCH_SHA"
 
+STAMP="$OUT_DIR/.built-from"
+WANT_STAMP="$SOURCE_COMMIT $EXPECTED_PATCH_SHA $IMAGE_REF"
+SRC_STAMP="$BUILD_DIR/.scummvm-src-image"
+
 if [ -f "$OUT_DIR/$ARTIFACT" ] && [ -f "$OUT_DIR/$DATA_ARTIFACT" ] && \
-   [ -f "$OUT_DIR/$INFO_ARTIFACT" ] && [ "${FORCE:-0}" != "1" ]; then
+   [ -f "$OUT_DIR/$INFO_ARTIFACT" ] && \
+   [ "$(cat "$STAMP" 2>/dev/null || true)" = "$WANT_STAMP" ] && \
+   [ "${FORCE:-0}" != "1" ]; then
   echo "build-core: core and upstream data already present (FORCE=1 to rebuild)"
 else
   if [ ! -d "$SRC_DIR/.git" ]; then
@@ -84,10 +92,11 @@ else
     git -C "$SRC_DIR" apply "$PATCH_FILE"
   fi
 
-  if [ "${FORCE:-0}" = "1" ]; then
+  if [ "${FORCE:-0}" = "1" ] || [ "$(cat "$SRC_STAMP" 2>/dev/null || true)" != "$IMAGE_REF" ]; then
     echo "build-core: removing cached build products for a clean rebuild"
     git -C "$SRC_DIR" clean -qfdx
   fi
+  rm -f "$STAMP" "$SRC_STAMP"
 
   echo "build-core: building in $IMAGE_REF"
   docker run --rm \
@@ -95,10 +104,12 @@ else
     -v "$OUT_DIR":/out \
     -w /src/backends/platform/libretro \
     "$IMAGE_REF" \
-    /bin/sh -euc '
-      apt-get update -qq
-      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq zip >/dev/null
-      TC=/opt/mlp1-toolchain/bin/'"$CROSS"'
+    bash -euc '
+      if ! command -v zip >/dev/null 2>&1; then
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq zip >/dev/null
+      fi
+      TC="${TOOLCHAIN_DIR:-/opt/mlp1-toolchain}/bin/'"$CROSS"'"
       # AR carries its operation letters in the variable upstream ("ar cru"),
       # so overriding it with a bare binary produces "ar <lib> <objs>" -- no
       # operation, and the archive step dies with a usage message thousands of
@@ -112,6 +123,8 @@ else
       cp '"$ARTIFACT"' '"$DATA_ARTIFACT"' '"$INFO_ARTIFACT"' /out/
       "${TC}-strip" --strip-unneeded /out/'"$ARTIFACT"'
     '
+  echo "$IMAGE_REF" > "$SRC_STAMP"
+  echo "$WANT_STAMP" > "$STAMP"
 fi
 
 # Docker Desktop can return before a bind-mounted artifact becomes visible to
@@ -140,13 +153,14 @@ import hashlib, sys
 print(hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest())
 PY
 )"
-echo "build-core: artifact sha256 $ACTUAL_SHA"
+SIZE_BYTES="$(python3 -c 'import os,sys;print(os.path.getsize(sys.argv[1]))' "$OUT_DIR/$ARTIFACT")"
+echo "build-core: artifact sha256 $ACTUAL_SHA ($SIZE_BYTES bytes)"
 
 if [ "$EXPECTED_SHA" = "PENDING-FIRST-VERIFIED-BUILD" ]; then
   echo
-  echo "build-core: core.lock.json has no recorded hash yet."
-  echo "            Reproduce this build, confirm you get the same hash, then put"
-  echo "            it in core/core.lock.json under artifact.sha256."
+  echo "build-core: $LOCK has no recorded hash yet."
+  echo "            Reproduce this build with FORCE=1, confirm you get the same hash,"
+  echo "            then put it in $LOCK under artifact.sha256 and artifact.size_bytes."
   exit 0
 fi
 

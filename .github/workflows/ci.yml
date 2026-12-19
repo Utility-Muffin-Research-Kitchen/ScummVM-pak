@@ -34,6 +34,52 @@ jobs:
       - name: Validate pak.json against CONTENT-1, CONTENT-SCRAPE-1 and CONTENT-ART-2
         run: make validate CONTRACT_DIR="$PWD/.contract"
 
+      - name: Check pakrat.json and Xylem locks
+        run: |
+          python3 - <<'PY'
+          import json
+
+          pak = json.load(open("pak/pak.json", encoding="utf-8"))
+          catalog = json.load(open("pakrat.json", encoding="utf-8"))
+          packages = catalog["leaf"]["packages"]
+          expected = [
+              ("mlp1", "ScummVM.mlp1.pak.zip", "build/package/ScummVM.pak", ["make", "package-mlp1"], pak["min_leaf_version"]),
+              ("mlp1-xylem", "ScummVM.mlp1-xylem.pak.zip", "build/mlp1-xylem/package/ScummVM.pak", ["make", "package-platform", "PLATFORM=mlp1-xylem"], None),
+              ("rgdsplus-xylem", "ScummVM.rgdsplus-xylem.pak.zip", "build/rgdsplus-xylem/package/ScummVM.pak", ["make", "package-platform", "PLATFORM=rgdsplus-xylem"], None),
+          ]
+          assert len(packages) == len(expected), f"expected {len(expected)} packages, got {len(packages)}"
+          for pkg, (plat, artifact, pkg_dir, cmd, min_leaf) in zip(packages, expected):
+              assert pkg["platform"] == plat, pkg
+              assert pkg["version"] == pak["pak_version"], pkg
+              assert pkg["artifact_name"] == artifact, pkg
+              assert pkg["install_name"] == "ScummVM.pak", pkg
+              assert pkg["runtime_manifest_path"] == "pak.json", pkg
+              assert pkg["package_dir"] == pkg_dir, pkg
+              assert pkg["build_command"] == cmd, pkg
+              if min_leaf is None:
+                  assert "min_leaf_version" not in pkg, pkg
+              else:
+                  assert pkg.get("min_leaf_version") == min_leaf, pkg
+
+          core = json.load(open("core/core.lock.json", encoding="utf-8"))
+          xylem_core = json.load(open("core/core.xylem.lock.json", encoding="utf-8"))
+          assert xylem_core["core"]["source_commit"] == core["core"]["source_commit"]
+          assert xylem_core["patch"]["sha256"] == core["patch"]["sha256"]
+          assert xylem_core["build_dependencies"] == core["build_dependencies"]
+
+          standalone = json.load(open("standalone/standalone.lock.json", encoding="utf-8"))
+          xylem_standalone = json.load(open("standalone/standalone.xylem.lock.json", encoding="utf-8"))
+          assert xylem_standalone["core"]["source_commit"] == standalone["core"]["source_commit"]
+          assert xylem_standalone["codecs"] == standalone["codecs"]
+          assert xylem_standalone["build"]["source_date_epoch"] == standalone["build"]["source_date_epoch"]
+          assert xylem_standalone["device"]["glibc_ceiling"] == "2.42"
+          assert xylem_core["toolchain"]["digest"] == xylem_standalone["toolchain"]["digest"]
+          print("ok   pakrat.json and Xylem locks match")
+          PY
+
+      - name: Check the standalone launch wrapper
+        run: make test-wrapper
+
       - name: Refuse a launch.sh
         run: |
           # This repository is the PURE content-pak reference. A launch.sh
@@ -48,7 +94,7 @@ jobs:
         run: |
           # The whole point of this repository is that someone can clone it
           # and build. A '../' in the build system means they cannot.
-          if grep -REn '\.\./(Cores-spruce|Leaf|Jawaka|Catastrophe|umrk-workspace|mlp1-toolchain)' \
+          if grep -REn '\.\./(Cores-spruce|Leaf|Jawaka|Catastrophe|umrk-workspace|mlp1-toolchain|xylem-toolchain)' \
                Makefile core standalone scripts tests .github 2>/dev/null; then
             echo "build system references a sibling checkout" >&2
             exit 1
@@ -68,6 +114,12 @@ jobs:
       - name: Build the pinned standalone ScummVM
         run: make standalone
 
+      - name: Build the pinned Xylem core
+        run: make core-xylem
+
+      - name: Build the pinned Xylem standalone ScummVM
+        run: make standalone-xylem
+
       - name: Check the standalone launch wrapper
         run: make test-wrapper
 
@@ -84,18 +136,28 @@ jobs:
           ref: ${{ env.CONTRACT_REF }}
           path: .contract
 
-      - name: Validate the PACKAGED pak strictly
+      - name: Validate the PACKAGED paks strictly
         run: |
           python3 scripts/validate-pak.py \
             --contract "$PWD/.contract" \
-            --pak build/package/ScummVM.pak --packaged
+            --pak build/package/ScummVM.pak --packaged --platform mlp1
+          python3 scripts/validate-pak.py \
+            --contract "$PWD/.contract" \
+            --pak build/mlp1-xylem/package/ScummVM.pak --packaged --platform mlp1-xylem
+          python3 scripts/validate-pak.py \
+            --contract "$PWD/.contract" \
+            --pak build/rgdsplus-xylem/package/ScummVM.pak --packaged --platform rgdsplus-xylem
 
       - uses: actions/upload-artifact@v4
         with:
           name: ScummVM-pak
           path: |
             build/dist/ScummVM.mlp1.pak.zip
+            dist/ScummVM.mlp1-xylem.pak.zip
+            dist/ScummVM.rgdsplus-xylem.pak.zip
             build/dist/scummvm-corresponding-source.tar.gz
             build/dist/core.lock.json
+            build/dist/core.xylem.lock.json
             build/dist/scummvm-standalone-corresponding-source.tar.gz
             build/dist/standalone.lock.json
+            build/dist/standalone.xylem.lock.json

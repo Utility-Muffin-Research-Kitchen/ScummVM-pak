@@ -27,11 +27,35 @@ die() {
     exit 2
 }
 
+TAB="$(printf '\t')"
+PAK_DIR="$(CDPATH= cd -- "$SELF_DIR/../.." && pwd)"
+PAK_PLATFORM=""
+if [ -f "$PAK_DIR/pak.json" ]; then
+    PAK_PLATFORM="$(sed -n "s/^[ $TAB]*\"platform\"[ $TAB]*:[ $TAB]*\"\([^\"]*\)\".*/\1/p" "$PAK_DIR/pak.json" | head -n 1)"
+fi
+if [ -z "$PAK_PLATFORM" ]; then
+    PAK_PLATFORM="${PLATFORM:-}"
+fi
+
 # The launcher already exports the runtime paths; a manual run from a shell
 # can pick them up from the public environment file.
-if [ -z "${ROMS_PATH:-}" ] && [ -n "${SDCARD_PATH:-}" ] && [ -n "${PLATFORM:-}" ] &&
-   [ -f "$SDCARD_PATH/.system/leaf/platforms/$PLATFORM/launcher/env.sh" ]; then
-    . "$SDCARD_PATH/.system/leaf/platforms/$PLATFORM/launcher/env.sh"
+if [ -z "${ROMS_PATH:-}" ]; then
+    case "$PAK_PLATFORM" in
+        *-xylem)
+            env_sd="${SDCARD_PATH:-/mnt/sdcard}"
+            # Leaf names its folders after the board, without -xylem
+            env_sh="$env_sd/.system/leaf/platforms/${PAK_PLATFORM%-xylem}/launcher/env.sh"
+            if [ -f "$env_sh" ]; then
+                . "$env_sh"
+            fi
+            ;;
+        *)
+            if [ -n "${SDCARD_PATH:-}" ] && [ -n "${PLATFORM:-}" ] &&
+               [ -f "$SDCARD_PATH/.system/leaf/platforms/$PLATFORM/launcher/env.sh" ]; then
+                . "$SDCARD_PATH/.system/leaf/platforms/$PLATFORM/launcher/env.sh"
+            fi
+            ;;
+    esac
 fi
 
 for name in ROMS_PATH SAVES_PATH USERDATA_PATH LOGS_PATH; do
@@ -183,22 +207,43 @@ else
     } >>"$INI" || die "could not register $TARGET in $INI"
 fi
 
-# Controls. SDL's built-in mapping for the MLP1's pad reads the bottom face
+# Controls. SDL's built-in mapping for the handheld's pad reads the bottom face
 # button as A and the right one as B, but the pad is labelled Nintendo-style,
 # so ScummVM's "A" would land on the button printed B. Name the built-in pad's
 # buttons by their printed labels: A is BTN_EAST (button 1), B is BTN_SOUTH
 # (0), X is BTN_NORTH (2), Y is BTN_WEST (3). The GUID leaves out SDL's name
 # checksum, so it matches the raw pad and Leaf's calibrated copy of it; other
 # controllers keep SDL's own mappings, which follow later in the variable.
-MLP1_PAD="19000000039900001399000002010000,Loong Gamepad,a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,guide:b10,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,leftx:a0,lefty:a1,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,platform:Linux,"
-SDL_GAMECONTROLLERCONFIG="$MLP1_PAD${SDL_GAMECONTROLLERCONFIG:+
+case "$PAK_PLATFORM" in
+    *-xylem)
+        # Leaf on Xylem exports Weston's socket; keep whatever it sets and fall
+        # back to Xylem's defaults only when run outside Leaf.
+        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/xylem/xdg}"
+        WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+        export XDG_RUNTIME_DIR WAYLAND_DISPLAY
+        # Xylem's virtual "Leaf Gamepad" (BUS_VIRTUAL 0x0006, vendor 0x4c46,
+        # product 0x0001, version 0x0100; CRC bytes 0000 for SDL2's CRC-tolerant
+        # lookup) exposes the same buttons in the same order as Loong Gamepad.
+        PAD_CONFIG="06000000464c00000100000000010000,Leaf Gamepad,a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,guide:b10,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,leftx:a0,lefty:a1,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,platform:Linux,"
+        ;;
+    *)
+        PAD_CONFIG="19000000039900001399000002010000,Loong Gamepad,a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,guide:b10,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,leftx:a0,lefty:a1,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,platform:Linux,"
+        ;;
+esac
+SDL_GAMECONTROLLERCONFIG="$PAD_CONFIG${SDL_GAMECONTROLLERCONFIG:+
 $SDL_GAMECONTROLLERCONFIG}"
 export SDL_GAMECONTROLLERCONFIG
 
 # Mount-sensitive locations are passed on every launch and never stored in the
 # target, so a card that moves mount point still works.
 if [ "${SCUMMVM_STANDALONE_DRY_RUN:-0}" = "1" ]; then
-    printf 'SDL_GAMECONTROLLERCONFIG=%s\n' "$MLP1_PAD"
+    printf 'SDL_GAMECONTROLLERCONFIG=%s\n' "$PAD_CONFIG"
+    case "$PAK_PLATFORM" in
+        *-xylem)
+            printf 'XDG_RUNTIME_DIR=%s\n' "$XDG_RUNTIME_DIR"
+            printf 'WAYLAND_DISPLAY=%s\n' "$WAYLAND_DISPLAY"
+            ;;
+    esac
     for arg in "$BIN" --fullscreen "--config=$INI" "--extrapath=$SHARE" \
         "--themepath=$SHARE" "--savepath=$SAVE_DIR" "--logfile=$LOG_FILE" \
         "--path=$GAME_DIR" "$TARGET"; do

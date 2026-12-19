@@ -22,6 +22,7 @@ STANDALONE_BUILD_FILES = (
     "standalone/build-in-container.sh",
     "standalone/verify-binary.sh",
     "standalone/device-libs.txt",
+    "standalone/device-libs-xylem.txt",
 )
 
 

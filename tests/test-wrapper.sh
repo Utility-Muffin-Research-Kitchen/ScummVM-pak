@@ -168,6 +168,35 @@ printf '%s\n' "$args" | grep -Fxq -- "--config=$INI" && pass || fail "missing --
 # X button 2, Y button 3.
 printf '%s\n' "$args" | grep -q '^SDL_GAMECONTROLLERCONFIG=19000000039900001399000002010000,Loong Gamepad,a:b1,b:b0,x:b2,y:b3,' &&
     pass || fail "missing label-correct pad mapping: $args"
+if printf '%s\n' "$args" | grep -Eq '^(XDG_RUNTIME_DIR|WAYLAND_DISPLAY)='; then
+    fail "stock mlp1 wrapper unexpectedly emitted Xylem Wayland fallbacks: $args"
+else
+    pass
+fi
+
+# On Xylem packages (mlp1-xylem, rgdsplus-xylem), the wrapper maps Leaf Gamepad
+# and supplies Weston fallbacks only when Leaf did not already export them.
+for xplat in mlp1-xylem rgdsplus-xylem; do
+    printf '{\n  "platform": "%s"\n}\n' "$xplat" >"$TMP/ScummVM.pak/pak.json"
+    xargs="$( (unset XDG_RUNTIME_DIR WAYLAND_DISPLAY PLATFORM; run "$desc") )"
+    printf '%s\n' "$xargs" | grep -q '^SDL_GAMECONTROLLERCONFIG=06000000464c00000100000000010000,Leaf Gamepad,a:b1,b:b0,x:b2,y:b3,' &&
+        pass || fail "$xplat: missing Leaf Gamepad mapping: $xargs"
+    printf '%s\n' "$xargs" | grep -Fxq 'XDG_RUNTIME_DIR=/run/xylem/xdg' &&
+        pass || fail "$xplat: missing XDG_RUNTIME_DIR fallback: $xargs"
+    printf '%s\n' "$xargs" | grep -Fxq 'WAYLAND_DISPLAY=wayland-1' &&
+        pass || fail "$xplat: missing WAYLAND_DISPLAY fallback: $xargs"
+
+    xargs_env="$( (XDG_RUNTIME_DIR=/custom/xdg WAYLAND_DISPLAY=wayland-9 run "$desc") )"
+    printf '%s\n' "$xargs_env" | grep -Fxq 'XDG_RUNTIME_DIR=/custom/xdg' &&
+        pass || fail "$xplat: overwrote XDG_RUNTIME_DIR: $xargs_env"
+    printf '%s\n' "$xargs_env" | grep -Fxq 'WAYLAND_DISPLAY=wayland-9' &&
+        pass || fail "$xplat: overwrote WAYLAND_DISPLAY: $xargs_env"
+done
+printf '{\n  "platform": "mlp1"\n}\n' >"$TMP/ScummVM.pak/pak.json"
+margs="$(run "$desc")"
+printf '%s\n' "$margs" | grep -q '^SDL_GAMECONTROLLERCONFIG=19000000039900001399000002010000,Loong Gamepad,a:b1,b:b0,x:b2,y:b3,' &&
+    pass || fail "mlp1 pak.json did not keep Loong Gamepad mapping: $margs"
+rm -f "$TMP/ScummVM.pak/pak.json"
 
 # A target whose recorded game differs is refused, not shared.
 sed "s|^leaf_rom=Monkey Island/Monkey Island.scummvm\$|leaf_rom=Other/Game.scummvm|" "$INI" >"$INI.new"

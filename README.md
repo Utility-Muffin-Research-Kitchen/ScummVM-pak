@@ -18,7 +18,8 @@ git clone https://github.com/Utility-Muffin-Research-Kitchen/ScummVM-pak
 cd ScummVM-pak
 make validate       # fast: check the manifest against the contract
 make test-wrapper   # fast: check the standalone launch wrapper
-make dist-pakrat    # long: build both emulators, package, hash
+make package-platform PLATFORM=mlp1-xylem  # stage one platform (mlp1, mlp1-xylem, rgdsplus-xylem)
+make dist-pakrat    # long: build all platforms, package, hash
 ```
 
 ## What a content pak is
@@ -85,26 +86,33 @@ What changes when you do:
 - **Return to Launcher** in ScummVM's menu shows ScummVM's own game list. Choose
   **Quit** there, or press Menu, to go back to Leaf.
 
-This version needs Leaf 0.12.0 or newer. On Leaf 0.12.0 beta 1, games with no
-emulator chosen start on the standalone instead of the libretro core, and Menu
-leaves the standalone on the first press. Leaf 0.12.0 beta 2 fixes both.
+Supported devices:
+
+- Miniloong Pocket 1 on stock firmware with Leaf 0.12.0 or newer (`mlp1`). On
+  Leaf 0.12.0 beta 1, games with no emulator chosen start on the standalone
+  instead of the libretro core, and Menu leaves the standalone on the first
+  press. Leaf 0.12.0 beta 2 fixes both.
+- Miniloong Pocket 1 (`mlp1-xylem`) and RG DS Plus (`rgdsplus-xylem`) on Leaf
+  1.0 for Xylem.
 
 ## Layout
 
 ```text
 pakrat.json                       store submission metadata; kind: content
-Makefile                          core / standalone / package-mlp1 / dist-pakrat / dist-source / validate / test-wrapper
+Makefile                          core / standalone / *-xylem / package-platform / dist-pakrat / dist-source / validate / test-wrapper
 core/                             libretro core lane
-  core.lock.json                  pinned source commit, deps, toolchain digest, artifact sha256
+  core.lock.json                  pinned source commit, deps, mlp1 toolchain digest, artifact sha256
+  core.xylem.lock.json            pinned source commit, deps, Xylem toolchain digest, artifact sha256
   build-core.sh                   self-contained build; refuses a hash mismatch
   leaf.patch                      bundled-data lookup + handheld defaults
   PROVENANCE.md                   what was built, from what, with which flags
 standalone/                       standalone ScummVM lane
-  standalone.lock.json            upstream commit, codec archives and patches, toolchain, artifact sha256
+  standalone.lock.json            upstream commit, codecs, mlp1 toolchain, artifact sha256
+  standalone.xylem.lock.json      upstream commit, codecs, Xylem toolchain, artifact sha256
   build-standalone.sh             host side: fetch and hash-check inputs, run the container build
   build-in-container.sh           static codecs, then unpatched ScummVM against the device's SDL2
   verify-binary.sh                architecture, RPATH, glibc ceiling, library closure
-  device-libs.txt                 shared libraries the MLP1 provides
+  device-libs.txt                 shared libraries the target provides
   patches/libmad/                 libmad patches, as Buildroot applies them
   PROVENANCE.md                   what was built, from what, with which flags
 LICENSES/                         licences for both binaries, their libraries and the assets
@@ -116,12 +124,17 @@ scripts/
   validate-pak.py                 validates against the CONTRACT's own reference validator
   make-source-archive.py          GPL corresponding-source archives
 tests/
-  test-wrapper.sh                 launch wrapper checks; runs on a host or an MLP1
+  test-wrapper.sh                 launch wrapper checks; runs on a host or a handheld
 ```
 
 `pak/cores/`, `pak/info/` and the standalone binary are **not** in the
-repository. The pinned builds supply them under `build/package/ScummVM.pak`. A
-committed binary is a binary nobody can check against its source.
+repository. `make package-platform PLATFORM=mlp1` stages `build/package/ScummVM.pak`;
+`PLATFORM=mlp1-xylem` and `PLATFORM=rgdsplus-xylem` build the shared Xylem
+binaries once and stage `build/<platform>/package/ScummVM.pak`. You can
+override the Xylem toolchain container with `XYLEM_IMAGE`. `make dist-pakrat`
+writes `build/dist/ScummVM.mlp1.pak.zip` and `dist/ScummVM.<platform>.pak.zip`
+for all three platforms and prints SHA-256 sums. A committed binary is a binary
+nobody can check against its source.
 
 ## Adding a standalone emulator to your own pak
 

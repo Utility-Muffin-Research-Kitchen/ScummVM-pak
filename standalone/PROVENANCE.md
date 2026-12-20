@@ -58,6 +58,10 @@ MLP1 and the toolchain sysroot both ship glibc 2.38 and SDL 2.28.5.
 build if the binary needs anything else, carries an RPATH, or needs a newer
 glibc than 2.38.
 
+The Xylem build is checked against `device-libs-xylem.txt` and glibc 2.42
+instead. It also links `libmvec`, glibc's vector maths library, because GCC 15
+uses it for loops over maths functions.
+
 ## Build
 
 In the digest-pinned toolchain image, after the codecs:

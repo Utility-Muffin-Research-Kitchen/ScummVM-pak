@@ -14,12 +14,12 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCK="$REPO_ROOT/standalone/standalone.lock.json"
+LOCK="${STANDALONE_LOCK:-$REPO_ROOT/standalone/standalone.lock.json}"
 BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/build}"
-SRC_DIR="$BUILD_DIR/scummvm-standalone-src"
-DOWNLOADS="$BUILD_DIR/downloads"
-WORK_DIR="$BUILD_DIR/standalone-work"
-OUT_DIR="$BUILD_DIR/standalone"
+SRC_DIR="${SRC_DIR:-$BUILD_DIR/scummvm-standalone-src}"
+DOWNLOADS="${DOWNLOADS:-$BUILD_DIR/downloads}"
+WORK_DIR="${WORK_DIR:-$BUILD_DIR/standalone-work}"
+OUT_DIR="${OUT_DIR:-$BUILD_DIR/standalone}"
 
 die() { echo "build-standalone: $*" >&2; exit 1; }
 say() { echo "build-standalone: $*"; }
@@ -56,9 +56,10 @@ ARTIFACT="$(lock artifact file_name)"
 EXPECTED_SHA="$(lock artifact sha256)"
 SOURCE_EPOCH="$(lock build source_date_epoch)"
 GLIBC_CEILING="$(lock device glibc_ceiling)"
+DEVICE_LIBS="$(lock device allowed_libraries)"
 
 # A tag can move; a digest cannot.
-IMAGE_REF="${IMAGE%%:*}@${DIGEST}"
+IMAGE_REF="${IMAGE_REF:-${IMAGE%%:*}@${DIGEST}}"
 
 mkdir -p "$BUILD_DIR" "$DOWNLOADS" "$OUT_DIR"
 
@@ -98,7 +99,13 @@ while read -r file url expected; do
 done <<<"$INPUTS"
 say "source archives and patches match the lock"
 
-if [ -f "$OUT_DIR/$ARTIFACT" ] && [ "${FORCE:-0}" != "1" ]; then
+STAMP="$OUT_DIR/.built-from"
+WANT_STAMP="$SOURCE_COMMIT $IMAGE_REF $GLIBC_CEILING"
+SRC_STAMP="$BUILD_DIR/.scummvm-standalone-src-image"
+
+if [ -f "$OUT_DIR/$ARTIFACT" ] && \
+   [ "$(cat "$STAMP" 2>/dev/null || true)" = "$WANT_STAMP" ] && \
+   [ "${FORCE:-0}" != "1" ]; then
   say "binary already present (FORCE=1 to rebuild)"
 else
   if [ ! -d "$SRC_DIR/.git" ]; then
@@ -123,7 +130,11 @@ else
     git -C "$SRC_DIR" clean -qfdx
     rm -rf "$WORK_DIR" "$OUT_DIR"
     mkdir -p "$OUT_DIR"
+  elif [ "$(cat "$SRC_STAMP" 2>/dev/null || true)" != "$IMAGE_REF" ]; then
+    say "toolchain image changed; cleaning cached ScummVM build products"
+    git -C "$SRC_DIR" clean -qfdx
   fi
+  rm -f "$STAMP" "$SRC_STAMP"
   mkdir -p "$WORK_DIR"
 
   say "building in $IMAGE_REF"
@@ -131,6 +142,7 @@ else
     -e CROSS="$CROSS" \
     -e SOURCE_DATE_EPOCH="$SOURCE_EPOCH" \
     -e GLIBC_CEILING="$GLIBC_CEILING" \
+    -e DEVICE_LIBS="/$DEVICE_LIBS" \
     -e ARTIFACT="$ARTIFACT" \
     -v "$SRC_DIR":/src \
     -v "$WORK_DIR":/work \
@@ -140,6 +152,8 @@ else
     -w /src \
     "$IMAGE_REF" \
     bash /standalone/build-in-container.sh
+  echo "$IMAGE_REF" > "$SRC_STAMP"
+  echo "$WANT_STAMP" > "$STAMP"
 fi
 
 [ -f "$OUT_DIR/$ARTIFACT" ] || die "build produced no $ARTIFACT"
@@ -151,7 +165,7 @@ say "artifact sha256 $ACTUAL_SHA ($SIZE_BYTES bytes)"
 
 if [ "$EXPECTED_SHA" = "PENDING-FIRST-VERIFIED-BUILD" ]; then
   echo
-  say "standalone.lock.json has no recorded artifact hash yet."
+  say "$LOCK has no recorded artifact hash yet."
   say "Reproduce this build with FORCE=1, confirm the same hash, then record it"
   say "under artifact.sha256 and artifact.size_bytes."
   exit 0

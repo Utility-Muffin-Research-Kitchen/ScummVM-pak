@@ -5,24 +5,33 @@
 # no UMRK workspace layout, no locally built images. If a target of yours needs
 # a path starting with ../, it does not belong in this file.
 #
-#   make core           build the pinned ScummVM libretro core (long; cached)
-#   make standalone     build the pinned standalone ScummVM and its codecs (long; cached)
-#   make package-mlp1   assemble build/package/ScummVM.pak
-#   make dist-pakrat    zip it into build/dist/ScummVM.mlp1.pak.zip
-#   make dist-source    GPL corresponding-source archives for both shipped binaries
-#   make validate       check pak.json against the content-pak contract
-#   make test-wrapper   check the standalone launch wrapper (no build needed)
-#   make check          validate + test-wrapper + package + validate the packaged tree
-#   make clean          remove build/ outputs (keeps the cached sources and builds)
-#   make distclean      remove build/ entirely, including the source clones
+#   make core              build the pinned ScummVM libretro core (mlp1; long; cached)
+#   make standalone        build the pinned standalone ScummVM and its codecs (mlp1; long; cached)
+#   make core-xylem        build the pinned ScummVM libretro core (Xylem; long; cached)
+#   make standalone-xylem  build the pinned standalone ScummVM and its codecs (Xylem; long; cached)
+#   make package-platform  PLATFORM=mlp1|mlp1-xylem|rgdsplus-xylem
+#   make package-mlp1      assemble build/package/ScummVM.pak
+#   make dist-pakrat       zip all platforms and print SHA-256 sums
+#   make dist-source       GPL corresponding-source archives for both shipped binaries
+#   make validate          check pak.json against the content-pak contract
+#   make test-wrapper      check the standalone launch wrapper (no build needed)
+#   make check             validate + test-wrapper + package all platforms + validate strictly
+#   make clean             remove build/ and dist/ outputs (keeps cached sources and builds)
+#   make distclean         remove build/ and dist/ entirely, including the source clones
 
 SHELL := /bin/bash
 REPO_ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+PLATFORM ?= mlp1
 BUILD ?= $(REPO_ROOT)/build
 PACKAGE := $(BUILD)/package/ScummVM.pak
 DIST := $(BUILD)/dist
+ROOT_DIST := $(REPO_ROOT)/dist
 ARTIFACT := $(DIST)/ScummVM.mlp1.pak.zip
 STANDALONE_PKG := $(PACKAGE)/emulators/scummvm-standalone
+XYLEM_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/xylem-toolchain@sha256:060271ce8aa5d90043ed1b753da5c76e459d2fbd28628a4bfa96e0ae7eff40e7
+XYLEM_BUILD := $(BUILD)/xylem
+XYLEM_PACKAGE_mlp1-xylem := $(BUILD)/mlp1-xylem/package/ScummVM.pak
+XYLEM_PACKAGE_rgdsplus-xylem := $(BUILD)/rgdsplus-xylem/package/ScummVM.pak
 
 # The contract this pak is validated against: content-paks-v1, its schema, and
 # its reference validator.
@@ -34,12 +43,12 @@ CONTRACT_REPO ?= https://github.com/Utility-Muffin-Research-Kitchen/leaf-contrac
 CONTRACT_REF ?= 8150e52b6026d6111da078ee6c9901d11b5d5ccc
 CONTRACT_DIR ?= $(BUILD)/contract
 
-.PHONY: all core verify-core standalone verify-standalone package-mlp1 dist-pakrat dist-source validate test-wrapper check clean distclean help
+.PHONY: all core verify-core standalone verify-standalone core-xylem verify-core-xylem standalone-xylem verify-standalone-xylem package-platform package-mlp1 package-mlp1-xylem package-rgdsplus-xylem dist-pakrat dist-source validate test-wrapper check check-xylem clean distclean help
 
 all: dist-pakrat
 
 help:
-	@sed -n '1,17p' $(lastword $(MAKEFILE_LIST))
+	@sed -n '1,20p' $(lastword $(MAKEFILE_LIST))
 
 core:
 	@"$(REPO_ROOT)/core/build-core.sh"
@@ -52,6 +61,40 @@ standalone:
 
 verify-standalone:
 	@FORCE=0 "$(REPO_ROOT)/standalone/build-standalone.sh"
+
+core-xylem:
+	@CORE_LOCK="$(REPO_ROOT)/core/core.xylem.lock.json" \
+		OUT_DIR="$(XYLEM_BUILD)/core" \
+		IMAGE_REF="$(XYLEM_IMAGE)" \
+		"$(REPO_ROOT)/core/build-core.sh"
+
+verify-core-xylem:
+	@FORCE=0 CORE_LOCK="$(REPO_ROOT)/core/core.xylem.lock.json" \
+		OUT_DIR="$(XYLEM_BUILD)/core" \
+		IMAGE_REF="$(XYLEM_IMAGE)" \
+		"$(REPO_ROOT)/core/build-core.sh"
+
+standalone-xylem:
+	@STANDALONE_LOCK="$(REPO_ROOT)/standalone/standalone.xylem.lock.json" \
+		WORK_DIR="$(XYLEM_BUILD)/standalone-work" \
+		OUT_DIR="$(XYLEM_BUILD)/standalone" \
+		IMAGE_REF="$(XYLEM_IMAGE)" \
+		"$(REPO_ROOT)/standalone/build-standalone.sh"
+
+verify-standalone-xylem:
+	@FORCE=0 STANDALONE_LOCK="$(REPO_ROOT)/standalone/standalone.xylem.lock.json" \
+		WORK_DIR="$(XYLEM_BUILD)/standalone-work" \
+		OUT_DIR="$(XYLEM_BUILD)/standalone" \
+		IMAGE_REF="$(XYLEM_IMAGE)" \
+		"$(REPO_ROOT)/standalone/build-standalone.sh"
+
+package-platform:
+	@case "$(PLATFORM)" in \
+		mlp1) $(MAKE) package-mlp1 ;; \
+		mlp1-xylem) $(MAKE) package-mlp1-xylem ;; \
+		rgdsplus-xylem) $(MAKE) package-rgdsplus-xylem ;; \
+		*) echo "unsupported ScummVM-pak platform: $(PLATFORM)" >&2; exit 1 ;; \
+	esac
 
 # The core's own upstream target supplies its data and .info file. The Leaf
 # patch lets ScummVM read those immutable assets beside the core while keeping
@@ -86,12 +129,53 @@ package-mlp1: core standalone
 	@echo "packaged $(PACKAGE)"
 	@echo "note: no launch.sh -- this is a pure content pak and is not listed in Apps."
 
-dist-pakrat: package-mlp1
-	@mkdir -p "$(DIST)"
-	@rm -f "$(ARTIFACT)"
+define stage-xylem-package
+	@rm -rf "$(XYLEM_PACKAGE_$(1))"
+	@mkdir -p "$(XYLEM_PACKAGE_$(1))/cores" "$(XYLEM_PACKAGE_$(1))/info" "$(XYLEM_PACKAGE_$(1))/art"
+	@python3 -c 'import json, pathlib, sys; m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")); m["platform"] = sys.argv[2]; m.pop("min_leaf_version", None); pathlib.Path(sys.argv[3]).write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")' \
+		"$(REPO_ROOT)/pak/pak.json" "$(1)" "$(XYLEM_PACKAGE_$(1))/pak.json"
+	@cp "$(REPO_ROOT)/pak/art/SCUMMVM.png" "$(XYLEM_PACKAGE_$(1))/art/SCUMMVM.png"
+	@cp "$(REPO_ROOT)/pak/art/SCUMMVM-photo.png" "$(XYLEM_PACKAGE_$(1))/art/SCUMMVM-photo.png"
+	@cp "$(REPO_ROOT)/pak/art/SCUMMVM-grid.png" "$(XYLEM_PACKAGE_$(1))/art/SCUMMVM-grid.png"
+	@cp "$(REPO_ROOT)/pak/art/GRID-ICON-SOURCE.md" "$(XYLEM_PACKAGE_$(1))/art/GRID-ICON-SOURCE.md"
+	@cp "$(REPO_ROOT)/pak/art/SCUMMVM-wordmark.png" "$(XYLEM_PACKAGE_$(1))/art/SCUMMVM-wordmark.png"
+	@cp "$(REPO_ROOT)/pak/art/WORDMARK-SOURCE.md" "$(XYLEM_PACKAGE_$(1))/art/WORDMARK-SOURCE.md"
+	@cp "$(XYLEM_BUILD)/core/scummvm_libretro.so" "$(XYLEM_PACKAGE_$(1))/cores/scummvm_libretro.so"
+	@cd "$(XYLEM_PACKAGE_$(1))/cores" && unzip -q "$(XYLEM_BUILD)/core/scummvm.zip"
+	@cp "$(XYLEM_BUILD)/core/scummvm_libretro.info" "$(XYLEM_PACKAGE_$(1))/info/scummvm_libretro.info"
+	@mkdir -p "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/bin" "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/defaults"
+	@cp "$(REPO_ROOT)/pak/emulators/scummvm-standalone/launch-game.sh" "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/launch-game.sh"
+	@cp "$(REPO_ROOT)/pak/emulators/scummvm-standalone/defaults/scummvm.ini" "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/defaults/scummvm.ini"
+	@cp "$(XYLEM_BUILD)/standalone/scummvm" "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/bin/scummvm"
+	@chmod 755 "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/launch-game.sh" "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/bin/scummvm"
+	@cp -R "$(XYLEM_BUILD)/standalone/share" "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/share"
+	@cp -R "$(XYLEM_BUILD)/standalone/licenses" "$(XYLEM_PACKAGE_$(1))/emulators/scummvm-standalone/licenses"
+	@cp "$(REPO_ROOT)/LICENSES/CORE-LICENSE.txt" "$(XYLEM_PACKAGE_$(1))/LICENSE-CORE.txt"
+	@cp "$(REPO_ROOT)/LICENSES/STANDALONE-LICENSE.txt" "$(XYLEM_PACKAGE_$(1))/LICENSE-STANDALONE.txt"
+	@cp "$(REPO_ROOT)/pak/art/LICENSE-ASSETS.md" "$(XYLEM_PACKAGE_$(1))/art/LICENSE-ASSETS.md"
+	@echo "packaged $(XYLEM_PACKAGE_$(1))"
+endef
+
+package-mlp1-xylem: core-xylem standalone-xylem
+	$(call stage-xylem-package,mlp1-xylem)
+
+package-rgdsplus-xylem: core-xylem standalone-xylem
+	$(call stage-xylem-package,rgdsplus-xylem)
+
+dist-pakrat: package-mlp1 package-mlp1-xylem package-rgdsplus-xylem
+	@mkdir -p "$(DIST)" "$(ROOT_DIST)"
+	@rm -f "$(ARTIFACT)" "$(ROOT_DIST)/ScummVM.mlp1.pak.zip" "$(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip" "$(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip"
 	@cd "$(BUILD)/package" && zip -q -r -X "$(ARTIFACT)" "ScummVM.pak"
-	@python3 -c "import hashlib,sys;p=sys.argv[1];print('sha256', hashlib.sha256(open(p,'rb').read()).hexdigest())" "$(ARTIFACT)"
+	@cp "$(ARTIFACT)" "$(ROOT_DIST)/ScummVM.mlp1.pak.zip"
+	@cd "$(BUILD)/mlp1-xylem/package" && zip -q -r -X "$(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip" "ScummVM.pak"
+	@cd "$(BUILD)/rgdsplus-xylem/package" && zip -q -r -X "$(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip" "ScummVM.pak"
+	@python3 -c 'import hashlib, sys; [print("sha256", hashlib.sha256(open(p, "rb").read()).hexdigest(), p) for p in sys.argv[1:]]' \
+		"$(ARTIFACT)" \
+		"$(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip" \
+		"$(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip"
 	@echo "wrote $(ARTIFACT)"
+	@echo "wrote $(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip"
+	@echo "wrote $(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip"
 
 # GPL corresponding source for the exact binaries this repo ships. Publish the
 # archives next to the artifact; a written offer is weaker than the source.
@@ -111,6 +195,8 @@ dist-source:
 		--downloads "$(BUILD)/downloads"
 	@cp "$(REPO_ROOT)/core/core.lock.json" "$(DIST)/core.lock.json"
 	@cp "$(REPO_ROOT)/standalone/standalone.lock.json" "$(DIST)/standalone.lock.json"
+	@cp "$(REPO_ROOT)/core/core.xylem.lock.json" "$(DIST)/core.xylem.lock.json"
+	@cp "$(REPO_ROOT)/standalone/standalone.xylem.lock.json" "$(DIST)/standalone.xylem.lock.json"
 	@python3 -c "import hashlib,sys;p=sys.argv[1];print('sha256', hashlib.sha256(open(p,'rb').read()).hexdigest())" \
 		"$(DIST)/scummvm-corresponding-source.tar.gz"
 	@python3 -c "import hashlib,sys;p=sys.argv[1];print('sha256', hashlib.sha256(open(p,'rb').read()).hexdigest())" \
@@ -148,12 +234,22 @@ validate: | $(CONTRACT_DIR)
 test-wrapper:
 	@sh "$(REPO_ROOT)/tests/test-wrapper.sh"
 
-check: validate test-wrapper package-mlp1
+check-xylem: validate test-wrapper package-mlp1-xylem package-rgdsplus-xylem
 	@python3 "$(REPO_ROOT)/scripts/validate-pak.py" \
-		--contract "$(CONTRACT_DIR)" --pak "$(PACKAGE)" --packaged
+		--contract "$(CONTRACT_DIR)" --pak "$(XYLEM_PACKAGE_mlp1-xylem)" --packaged --platform mlp1-xylem
+	@python3 "$(REPO_ROOT)/scripts/validate-pak.py" \
+		--contract "$(CONTRACT_DIR)" --pak "$(XYLEM_PACKAGE_rgdsplus-xylem)" --packaged --platform rgdsplus-xylem
+
+check: validate test-wrapper package-mlp1 package-mlp1-xylem package-rgdsplus-xylem
+	@python3 "$(REPO_ROOT)/scripts/validate-pak.py" \
+		--contract "$(CONTRACT_DIR)" --pak "$(PACKAGE)" --packaged --platform mlp1
+	@python3 "$(REPO_ROOT)/scripts/validate-pak.py" \
+		--contract "$(CONTRACT_DIR)" --pak "$(XYLEM_PACKAGE_mlp1-xylem)" --packaged --platform mlp1-xylem
+	@python3 "$(REPO_ROOT)/scripts/validate-pak.py" \
+		--contract "$(CONTRACT_DIR)" --pak "$(XYLEM_PACKAGE_rgdsplus-xylem)" --packaged --platform rgdsplus-xylem
 
 clean:
-	@rm -rf "$(BUILD)/package" "$(BUILD)/dist" "$(BUILD)/contract"
+	@rm -rf "$(BUILD)/package" "$(BUILD)/mlp1-xylem" "$(BUILD)/rgdsplus-xylem" "$(BUILD)/dist" "$(ROOT_DIST)" "$(BUILD)/contract"
 
 distclean:
-	@rm -rf "$(BUILD)"
+	@rm -rf "$(BUILD)" "$(ROOT_DIST)"

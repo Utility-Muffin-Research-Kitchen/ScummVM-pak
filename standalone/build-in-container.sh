@@ -11,8 +11,9 @@ set -euo pipefail
 
 : "${CROSS:?}" "${SOURCE_DATE_EPOCH:?}" "${GLIBC_CEILING:?}" "${ARTIFACT:?}"
 export SOURCE_DATE_EPOCH
-export PATH="/opt/mlp1-toolchain/bin:$PATH"
-SYS=/opt/mlp1-toolchain/aarch64-buildroot-linux-gnu/sysroot
+TC_DIR="${TOOLCHAIN_DIR:-/opt/mlp1-toolchain}"
+export PATH="$TC_DIR/bin:$PATH"
+SYS="${SYSROOT:-$TC_DIR/$CROSS/sysroot}"
 JOBS="$(nproc)"
 DEPS=/work/deps
 CODEC_SRC=/work/src
@@ -143,6 +144,16 @@ log "ScummVM: configuring"
     --with-mad-prefix="$DEPS"
 ) >/work/scummvm-configure.log 2>&1 || { tail -60 /work/scummvm-configure.log >&2; exit 1; }
 
+# Xylem's sysroot has shared Ogg and Vorbis libraries, and the linker finds
+# those before the static ones built above. Name the static files, since the
+# shared ones aren't part of every Xylem image.
+if [ -e "$SYS/usr/lib/libvorbisfile.so" ]; then
+  sed -i \
+    -e "s#-lvorbisfile\b#$DEPS/lib/libvorbisfile.a#g" \
+    -e "s#-lvorbis\b#$DEPS/lib/libvorbis.a#g" \
+    -e "s#-logg\b#$DEPS/lib/libogg.a#g" /src/config.mk
+fi
+
 log "ScummVM: compiling (long)"
 # VER_REV= keeps a git revision out of the version string, so the binary does
 # not depend on clone history.
@@ -165,5 +176,5 @@ cp "$CODEC_SRC/libmad-0.15.1b/COPYING" /out/licenses/libmad-COPYING
 rm -rf /out/stage
 
 log "verifying the binary"
-bash /standalone/verify-binary.sh "/out/$ARTIFACT" /standalone/device-libs.txt "$GLIBC_CEILING" \
+bash /standalone/verify-binary.sh "/out/$ARTIFACT" "$DEVICE_LIBS" "$GLIBC_CEILING" \
   | tee /out/verify-binary.txt

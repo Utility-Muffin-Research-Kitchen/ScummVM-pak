@@ -1,0 +1,19 @@
+# Shared libraries Xylem, Leaf's own OS, provides in /lib and /usr/lib, so the
+# standalone binary may link them without bundling. Checked 2026-12-19 in the
+# MLP1's root filesystem and on an RG DS Plus (glibc 2.42, SDL 2.32.10). Add a
+# library only after confirming it on both boards.
+ld-linux-aarch64.so.1
+libc.so.6
+libm.so.6
+libmvec.so.1
+libpthread.so.0
+libdl.so.2
+librt.so.1
+libstdc++.so.6
+libgcc_s.so.1
+libSDL2-2.0.so.0
+libasound.so.2
+libz.so.1
+libpng16.so.16
+libjpeg.so.8
+libfreetype.so.6

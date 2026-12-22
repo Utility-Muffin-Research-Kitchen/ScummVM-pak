@@ -30,6 +30,8 @@ ARTIFACT := $(DIST)/ScummVM.mlp1.pak.zip
 STANDALONE_PKG := $(PACKAGE)/emulators/scummvm-standalone
 XYLEM_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/xylem-toolchain@sha256:060271ce8aa5d90043ed1b753da5c76e459d2fbd28628a4bfa96e0ae7eff40e7
 XYLEM_BUILD := $(BUILD)/xylem
+# Pak Rat refuses a content package without a floor, and with it the catalog.
+XYLEM_MIN_LEAF := 1.0.0
 XYLEM_PACKAGE_mlp1-xylem := $(BUILD)/mlp1-xylem/package/ScummVM.pak
 XYLEM_PACKAGE_rgdsplus-xylem := $(BUILD)/rgdsplus-xylem/package/ScummVM.pak
 
@@ -132,7 +134,7 @@ package-mlp1: core standalone
 define stage-xylem-package
 	@rm -rf "$(XYLEM_PACKAGE_$(1))"
 	@mkdir -p "$(XYLEM_PACKAGE_$(1))/cores" "$(XYLEM_PACKAGE_$(1))/info" "$(XYLEM_PACKAGE_$(1))/art"
-	@python3 -c 'import json, pathlib, sys; m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")); m["platform"] = sys.argv[2]; m.pop("min_leaf_version", None); pathlib.Path(sys.argv[3]).write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")' \
+	@python3 -c 'import json, pathlib, sys; m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")); m["platform"] = sys.argv[2]; m["min_leaf_version"] = "$(XYLEM_MIN_LEAF)"; pathlib.Path(sys.argv[3]).write_text(json.dumps(m, indent=2) + "\n", encoding="utf-8")' \
 		"$(REPO_ROOT)/pak/pak.json" "$(1)" "$(XYLEM_PACKAGE_$(1))/pak.json"
 	@cp "$(REPO_ROOT)/pak/art/SCUMMVM.png" "$(XYLEM_PACKAGE_$(1))/art/SCUMMVM.png"
 	@cp "$(REPO_ROOT)/pak/art/SCUMMVM-photo.png" "$(XYLEM_PACKAGE_$(1))/art/SCUMMVM-photo.png"

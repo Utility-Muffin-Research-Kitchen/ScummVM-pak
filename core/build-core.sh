@@ -94,6 +94,7 @@ else
 
   if [ "${FORCE:-0}" = "1" ] || [ "$(cat "$SRC_STAMP" 2>/dev/null || true)" != "$IMAGE_REF" ]; then
     echo "build-core: removing cached build products for a clean rebuild"
+    "$REPO_ROOT/scripts/own-build-files.sh" "$IMAGE_REF" "$SRC_DIR"
     git -C "$SRC_DIR" clean -qfdx
   fi
   rm -f "$STAMP" "$SRC_STAMP"
@@ -123,6 +124,7 @@ else
       cp '"$ARTIFACT"' '"$DATA_ARTIFACT"' '"$INFO_ARTIFACT"' /out/
       "${TC}-strip" --strip-unneeded /out/'"$ARTIFACT"'
     '
+  "$REPO_ROOT/scripts/own-build-files.sh" "$IMAGE_REF" "$SRC_DIR" "$OUT_DIR"
   echo "$IMAGE_REF" > "$SRC_STAMP"
   echo "$WANT_STAMP" > "$STAMP"
 fi

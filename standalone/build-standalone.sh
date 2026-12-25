@@ -127,11 +127,13 @@ else
 
   if [ "${FORCE:-0}" = "1" ]; then
     say "forcing a clean rebuild"
+    "$REPO_ROOT/scripts/own-build-files.sh" "$IMAGE_REF" "$SRC_DIR" "$WORK_DIR" "$OUT_DIR"
     git -C "$SRC_DIR" clean -qfdx
     rm -rf "$WORK_DIR" "$OUT_DIR"
     mkdir -p "$OUT_DIR"
   elif [ "$(cat "$SRC_STAMP" 2>/dev/null || true)" != "$IMAGE_REF" ]; then
     say "toolchain image changed; cleaning cached ScummVM build products"
+    "$REPO_ROOT/scripts/own-build-files.sh" "$IMAGE_REF" "$SRC_DIR"
     git -C "$SRC_DIR" clean -qfdx
   fi
   rm -f "$STAMP" "$SRC_STAMP"
@@ -152,6 +154,7 @@ else
     -w /src \
     "$IMAGE_REF" \
     bash /standalone/build-in-container.sh
+  "$REPO_ROOT/scripts/own-build-files.sh" "$IMAGE_REF" "$SRC_DIR" "$WORK_DIR" "$OUT_DIR"
   echo "$IMAGE_REF" > "$SRC_STAMP"
   echo "$WANT_STAMP" > "$STAMP"
 fi

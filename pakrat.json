@@ -13,16 +13,6 @@
   "leaf": {
     "packages": [
       {
-        "platform": "mlp1",
-        "version": "1.4.1",
-        "min_leaf_version": "0.12.0",
-        "artifact_name": "ScummVM.mlp1.pak.zip",
-        "install_name": "ScummVM.pak",
-        "runtime_manifest_path": "pak.json",
-        "package_dir": "build/package/ScummVM.pak",
-        "build_command": ["make", "package-mlp1"]
-      },
-      {
         "platform": "mlp1-xylem",
         "version": "1.4.1",
         "min_leaf_version": "1.0.0",

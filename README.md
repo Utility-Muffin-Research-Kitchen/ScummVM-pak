@@ -19,7 +19,7 @@ cd ScummVM-pak
 make validate       # fast: check the manifest against the contract
 make test-wrapper   # fast: check the standalone launch wrapper
 make package-platform PLATFORM=mlp1-xylem  # stage one platform (mlp1, mlp1-xylem, rgdsplus-xylem)
-make dist-pakrat    # long: build all platforms, package, hash
+make dist-pakrat    # long: build and package what a release publishes, hash
 ```
 
 ## What a content pak is
@@ -88,12 +88,11 @@ What changes when you do:
 
 Supported devices:
 
-- Miniloong Pocket 1 on stock firmware with Leaf 0.12.0 or newer (`mlp1`). On
-  Leaf 0.12.0 beta 1, games with no emulator chosen start on the standalone
-  instead of the libretro core, and Menu leaves the standalone on the first
-  press. Leaf 0.12.0 beta 2 fixes both.
 - Miniloong Pocket 1 (`mlp1-xylem`) and RG DS Plus (`rgdsplus-xylem`) on Leaf
-  1.0 for Xylem.
+  1.0.
+
+Leaf 0.14 gets no more updates; the last version for it is
+[1.4.0](https://github.com/Utility-Muffin-Research-Kitchen/ScummVM-pak/releases/tag/v1.4.0).
 
 ## Layout
 
@@ -132,8 +131,8 @@ repository. `make package-platform PLATFORM=mlp1` stages `build/package/ScummVM.
 `PLATFORM=mlp1-xylem` and `PLATFORM=rgdsplus-xylem` build the shared Xylem
 binaries once and stage `build/<platform>/package/ScummVM.pak`. You can
 override the Xylem toolchain container with `XYLEM_IMAGE`. `make dist-pakrat`
-writes `build/dist/ScummVM.mlp1.pak.zip` and `dist/ScummVM.<platform>.pak.zip`
-for all three platforms and prints SHA-256 sums. A committed binary is a binary
+writes `dist/ScummVM.mlp1-xylem.pak.zip` and `dist/ScummVM.rgdsplus-xylem.pak.zip`
+and prints SHA-256 sums; the stock `mlp1` package is no longer released. A committed binary is a binary
 nobody can check against its source.
 
 ## Adding a standalone emulator to your own pak

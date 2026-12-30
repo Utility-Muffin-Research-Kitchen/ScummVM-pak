@@ -11,7 +11,7 @@
 #   make standalone-xylem  build the pinned standalone ScummVM and its codecs (Xylem; long; cached)
 #   make package-platform  PLATFORM=mlp1|mlp1-xylem|rgdsplus-xylem
 #   make package-mlp1      assemble build/package/ScummVM.pak
-#   make dist-pakrat       zip all platforms and print SHA-256 sums
+#   make dist-pakrat       zip the two packages of a release and print SHA-256 sums
 #   make dist-source       GPL corresponding-source archives for both shipped binaries
 #   make validate          check pak.json against the content-pak contract
 #   make test-wrapper      check the standalone launch wrapper (no build needed)
@@ -26,7 +26,6 @@ BUILD ?= $(REPO_ROOT)/build
 PACKAGE := $(BUILD)/package/ScummVM.pak
 DIST := $(BUILD)/dist
 ROOT_DIST := $(REPO_ROOT)/dist
-ARTIFACT := $(DIST)/ScummVM.mlp1.pak.zip
 STANDALONE_PKG := $(PACKAGE)/emulators/scummvm-standalone
 XYLEM_IMAGE ?= ghcr.io/utility-muffin-research-kitchen/xylem-toolchain@sha256:060271ce8aa5d90043ed1b753da5c76e459d2fbd28628a4bfa96e0ae7eff40e7
 XYLEM_BUILD := $(BUILD)/xylem
@@ -164,18 +163,15 @@ package-mlp1-xylem: core-xylem standalone-xylem
 package-rgdsplus-xylem: core-xylem standalone-xylem
 	$(call stage-xylem-package,rgdsplus-xylem)
 
-dist-pakrat: package-mlp1 package-mlp1-xylem package-rgdsplus-xylem
-	@mkdir -p "$(DIST)" "$(ROOT_DIST)"
-	@rm -f "$(ARTIFACT)" "$(ROOT_DIST)/ScummVM.mlp1.pak.zip" "$(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip" "$(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip"
-	@cd "$(BUILD)/package" && zip -q -r -X "$(ARTIFACT)" "ScummVM.pak"
-	@cp "$(ARTIFACT)" "$(ROOT_DIST)/ScummVM.mlp1.pak.zip"
+# What a release publishes. The stock package is no longer released.
+dist-pakrat: package-mlp1-xylem package-rgdsplus-xylem
+	@mkdir -p "$(ROOT_DIST)"
+	@rm -f "$(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip" "$(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip"
 	@cd "$(BUILD)/mlp1-xylem/package" && zip -q -r -X "$(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip" "ScummVM.pak"
 	@cd "$(BUILD)/rgdsplus-xylem/package" && zip -q -r -X "$(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip" "ScummVM.pak"
 	@python3 -c 'import hashlib, sys; [print("sha256", hashlib.sha256(open(p, "rb").read()).hexdigest(), p) for p in sys.argv[1:]]' \
-		"$(ARTIFACT)" \
 		"$(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip" \
 		"$(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip"
-	@echo "wrote $(ARTIFACT)"
 	@echo "wrote $(ROOT_DIST)/ScummVM.mlp1-xylem.pak.zip"
 	@echo "wrote $(ROOT_DIST)/ScummVM.rgdsplus-xylem.pak.zip"
 
